@@ -104,204 +104,403 @@ GROUP_DATA = {
 }
 
 
-def test_sync_products_all_17_operations_and_unknown_bulk_variants() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        path = request.url.path
-        method = request.method
-        if method == "GET" and path == "/api/public/v1/products":
+def _products_handler(request: httpx.Request) -> httpx.Response:
+    path = request.url.path
+    method = request.method
+    if method == "GET" and path == "/api/public/v1/products":
+        return httpx.Response(
+            200,
+            headers={"X-Log-Id": "1"},
+            json={
+                "status": True,
+                "data": {
+                    "items": [PRODUCT_SUMMARY],
+                    "has_next_page": False,
+                    "current_page": 1,
+                },
+            },
+        )
+    if method == "POST" and path == "/api/public/v1/products":
+        assert request.headers["idempotency-key"] == "idem-prod-1"
+        body = json.loads(request.content.decode())
+        assert body["cs2"]["float"] == "0.123456789012"
+        return httpx.Response(
+            201,
+            headers={"X-Log-Id": "2"},
+            json={"status": True, "data": PRODUCT_DETAIL},
+        )
+    if method == "POST" and path == "/api/public/v1/products/bulk-update":
+        return httpx.Response(
+            200,
+            headers={"X-Log-Id": "3"},
+            json={
+                "status": True,
+                "data": {
+                    "updated": 1,
+                    "failed": 0,
+                    "results": [
+                        {"id": PID, "ok": True, "product": PRODUCT_SUMMARY},
+                        {"id": PID, "ok": "pending"},
+                    ],
+                },
+            },
+        )
+    if method == "POST" and path == "/api/public/v1/products/bulk-create":
+        assert request.headers["idempotency-key"] == "idem-bulk-create-1"
+        return httpx.Response(
+            200,
+            headers={"X-Log-Id": "4"},
+            json={
+                "status": True,
+                "data": {
+                    "created": 1,
+                    "failed": 1,
+                    "results": [
+                        {
+                            "index": 0,
+                            "client_ref": "sku-1",
+                            "ok": True,
+                            "id": PID,
+                            "status": "draft",
+                            "version": 1,
+                        },
+                        {
+                            "index": 1,
+                            "client_ref": "sku-2",
+                            "ok": False,
+                            "error": {"code": "bad", "message": "oops"},
+                        },
+                        {"index": 2, "ok": "queued"},
+                    ],
+                },
+            },
+        )
+    if method == "POST" and path == "/api/public/v1/products/groups":
+        return httpx.Response(
+            201,
+            headers={"X-Log-Id": "5"},
+            json={"status": True, "data": GROUP_DATA},
+        )
+    if path == f"/api/public/v1/products/groups/{GID}":
+        if method == "DELETE":
+            return httpx.Response(204, headers={"X-Log-Id": "8"})
+        if method == "GET":
             return httpx.Response(
                 200,
-                json={
-                    "status": True,
-                    "data": {
-                        "items": [PRODUCT_SUMMARY],
-                        "has_next_page": False,
-                        "current_page": 1,
-                    },
-                },
+                headers={"X-Log-Id": "6"},
+                json={"status": True, "data": GROUP_DATA},
             )
-        if method == "POST" and path == "/api/public/v1/products":
+        if method == "PUT":
+            return httpx.Response(
+                200,
+                headers={"X-Log-Id": "7"},
+                json={"status": True, "data": GROUP_DATA},
+            )
+    if path == f"/api/public/v1/products/{PID}":
+        if method == "DELETE":
+            return httpx.Response(204, headers={"X-Log-Id": "11"})
+        if method == "PATCH":
             body = json.loads(request.content.decode())
-            assert body["cs2"]["float"] == "0.123456789012"
-            return httpx.Response(201, json={"status": True, "data": PRODUCT_DETAIL})
-        if method == "POST" and path == "/api/public/v1/products/bulk-update":
+            assert body["images"] == {"keep": [IMG_ID]}
             return httpx.Response(
                 200,
-                json={
-                    "status": True,
-                    "data": {
-                        "updated": 1,
-                        "failed": 0,
-                        "results": [
-                            {"id": PID, "ok": True, "product": PRODUCT_SUMMARY},
-                            {"id": PID, "ok": "pending"},
-                        ],
-                    },
-                },
+                headers={"X-Log-Id": "10"},
+                json={"status": True, "data": PRODUCT_DETAIL},
             )
-        if method == "POST" and path == "/api/public/v1/products/bulk-create":
-            assert request.headers["idempotency-key"] == "idem-bulk-create-1"
+        if method == "GET":
             return httpx.Response(
                 200,
-                json={
-                    "status": True,
-                    "data": {
-                        "created": 1,
-                        "failed": 1,
-                        "results": [
-                            {
-                                "index": 0,
-                                "client_ref": "sku-1",
-                                "ok": True,
-                                "id": PID,
-                                "status": "draft",
-                                "version": 1,
-                            },
-                            {
-                                "index": 1,
-                                "client_ref": "sku-2",
-                                "ok": False,
-                                "error": {"code": "bad", "message": "oops"},
-                            },
-                            {"index": 2, "ok": "queued"},
-                        ],
-                    },
-                },
+                headers={"X-Log-Id": "9"},
+                json={"status": True, "data": PRODUCT_DETAIL},
             )
-        if path == "/api/public/v1/products/groups" and method == "POST":
-            return httpx.Response(201, json={"status": True, "data": GROUP_DATA})
-        if path == f"/api/public/v1/products/groups/{GID}":
-            if method == "DELETE":
-                return httpx.Response(204)
-            return httpx.Response(200, json={"status": True, "data": GROUP_DATA})
-        if path == f"/api/public/v1/products/{PID}":
-            if method == "DELETE":
-                return httpx.Response(204)
-            if method == "PATCH":
-                body = json.loads(request.content.decode())
-                assert body["images"] == {"keep": [IMG_ID]}
-            return httpx.Response(200, json={"status": True, "data": PRODUCT_DETAIL})
-        if path.endswith("/variants") and method == "POST":
-            return httpx.Response(201, json={"status": True, "data": PRODUCT_DETAIL})
-        if path.endswith("/variants/texts"):
-            return httpx.Response(
-                200,
-                json={
-                    "status": True,
-                    "data": {
-                        "product_id": PID,
-                        "group_id": GID,
-                        "applied": 1,
-                        "results": [
-                            {
-                                "product_id": PID,
-                                "outcome": "applied",
-                                "version": 2,
-                                "status": "active",
-                                "error": None,
-                            }
-                        ],
-                    },
+    if method == "POST" and path == f"/api/public/v1/products/{PID}/variants":
+        return httpx.Response(
+            201,
+            headers={"X-Log-Id": "12"},
+            json={"status": True, "data": PRODUCT_DETAIL},
+        )
+    if method == "POST" and path == f"/api/public/v1/products/{PID}/variants/texts":
+        return httpx.Response(
+            200,
+            headers={"X-Log-Id": "13"},
+            json={
+                "status": True,
+                "data": {
+                    "product_id": PID,
+                    "group_id": GID,
+                    "applied": 1,
+                    "results": [
+                        {
+                            "product_id": PID,
+                            "outcome": "applied",
+                            "version": 2,
+                            "status": "active",
+                            "error": None,
+                        }
+                    ],
                 },
-            )
-        if path.endswith("/quantity"):
-            body = json.loads(request.content.decode())
-            assert body == {"quantity": 0}
-            return httpx.Response(200, json={"status": True, "data": PRODUCT_DETAIL})
-        return httpx.Response(200, json={"status": True, "data": PRODUCT_DETAIL})
+            },
+        )
+    if method == "POST" and path == f"/api/public/v1/products/{PID}/publish":
+        return httpx.Response(
+            200,
+            headers={"X-Log-Id": "14"},
+            json={"status": True, "data": PRODUCT_DETAIL},
+        )
+    if method == "POST" and path == f"/api/public/v1/products/{PID}/unpublish":
+        return httpx.Response(
+            200,
+            headers={"X-Log-Id": "15"},
+            json={"status": True, "data": PRODUCT_DETAIL},
+        )
+    if method == "PUT" and path == f"/api/public/v1/products/{PID}/price":
+        assert json.loads(request.content.decode()) == {
+            "version": 1,
+            "price_minor": 500,
+        }
+        return httpx.Response(
+            200,
+            headers={"X-Log-Id": "16"},
+            json={"status": True, "data": PRODUCT_DETAIL},
+        )
+    if method == "PUT" and path == f"/api/public/v1/products/{PID}/quantity":
+        assert json.loads(request.content.decode()) == {"quantity": 0}
+        return httpx.Response(
+            200,
+            headers={"X-Log-Id": "17"},
+            json={"status": True, "data": PRODUCT_DETAIL},
+        )
+    raise AssertionError(f"{method} {request.url}")
 
-    with (
-        httpx.Client(transport=httpx.MockTransport(handler)) as ext,
-        IziMarketClient("izp_prod_secret", http_client=ext) as client,
-    ):
-        pid, gid = UUID(PID), UUID(GID)
-        assert client.products.list().items[0].status is ProductStatus.ACTIVE
-        created = client.products.create(
-            ProductCreate(
-                price_minor=10000,
+
+def test_sync_products_all_17_operations_and_unknown_bulk_variants() -> None:
+    pid, gid = UUID(PID), UUID(GID)
+    create_body = ProductCreate(
+        price_minor=10000,
+        quantity=1,
+        subcategory_id=3,
+        cs2=Cs2LotInput(item_id=1, float="0.123456789012"),
+    )
+    bu_body = ProductBulkUpdate(items=[ProductBulkUpdateItem(id=pid, quantity=0)])
+    bc_body = ProductBulkCreate(
+        items=[
+            ProductBulkCreateItem(
+                price_minor=1000,
                 quantity=1,
                 subcategory_id=3,
-                cs2=Cs2LotInput(item_id=1, float="0.123456789012"),
-            ),
-            idempotency_key="idem-prod-1",
-        )
-        assert created.id == pid
+                client_ref="sku-1",
+            )
+        ]
+    )
+    group_body = ProductGroupWrite(product_ids=[pid])
+    update_body = ProductUpdate(
+        version=1, images=ProductImagesUpdate(keep=[UUID(IMG_ID)])
+    )
+    variant_body = ProductVariantCreate(value=10, price_minor=1000, quantity=1)
+    price_body = ProductPrice(version=1, price_minor=500)
+    qty_body = ProductQuantity(quantity=0)
 
-        bu = client.products.bulk_update(
-            ProductBulkUpdate(items=[ProductBulkUpdateItem(id=pid, quantity=0)])
+    with (
+        httpx.Client(transport=httpx.MockTransport(_products_handler)) as ext,
+        IziMarketClient("izp_prod_secret", http_client=ext) as client,
+    ):
+        page = client.products.list()
+        assert page.items[0].status is ProductStatus.ACTIVE
+        assert client.products.raw.list().metadata.log_id == 1
+
+        created = client.products.create(create_body, idempotency_key="idem-prod-1")
+        assert created.id == pid
+        created_raw = client.products.raw.create(
+            create_body, idempotency_key="idem-prod-1"
         )
+        assert created_raw.data == created
+        assert created_raw.metadata.log_id == 2
+
+        bu = client.products.bulk_update(bu_body)
         assert isinstance(bu.results[0], ProductBulkUpdateSuccess)
         assert isinstance(bu.results[1], UnknownVariant)
+        bu_raw = client.products.raw.bulk_update(bu_body)
+        assert bu_raw.data == bu
+        assert bu_raw.metadata.log_id == 3
 
-        bc = client.products.bulk_create(
-            ProductBulkCreate(
-                items=[
-                    ProductBulkCreateItem(
-                        price_minor=1000,
-                        quantity=1,
-                        subcategory_id=3,
-                        client_ref="sku-1",
-                    )
-                ]
-            ),
-            idempotency_key="idem-bulk-create-1",
-        )
+        bc = client.products.bulk_create(bc_body, idempotency_key="idem-bulk-create-1")
         assert isinstance(bc.results[0], ProductBulkCreateSuccess)
         assert isinstance(bc.results[1], ProductBulkCreateFailure)
         assert isinstance(bc.results[2], UnknownVariant)
+        bc_raw = client.products.raw.bulk_create(
+            bc_body, idempotency_key="idem-bulk-create-1"
+        )
+        assert bc_raw.data == bc
+        assert bc_raw.metadata.log_id == 4
 
-        assert client.products.create_group(ProductGroupWrite(product_ids=[pid])).id
-        assert client.products.get_group(gid).id == gid
-        assert client.products.replace_group(gid, ProductGroupWrite(product_ids=[pid]))
+        created_group = client.products.create_group(group_body)
+        assert created_group.id == gid
+        assert client.products.raw.create_group(group_body).metadata.log_id == 5
+
+        got_group = client.products.get_group(gid)
+        assert got_group.id == gid
+        assert client.products.raw.get_group(gid).metadata.log_id == 6
+
+        replaced_group = client.products.replace_group(gid, group_body)
+        assert replaced_group.id == gid
+        assert client.products.raw.replace_group(gid, group_body).metadata.log_id == 7
+
         disband_raw = client.products.raw.disband_group(gid)
         assert disband_raw.metadata.status_code == 204
+        assert disband_raw.metadata.log_id == 8
         assert disband_raw.data is None
         client.products.disband_group(gid)
 
         assert client.products.get(pid).id == pid
-        assert client.products.update(
-            pid,
-            ProductUpdate(version=1, images=ProductImagesUpdate(keep=[UUID(IMG_ID)])),
-        )
-        assert client.products.add_variant(
-            pid, ProductVariantCreate(value=10, price_minor=1000, quantity=1)
-        )
-        assert client.products.copy_variant_texts(pid, VariantTextsCopy()).applied == 1
-        assert client.products.publish(pid).id == pid
-        assert client.products.unpublish(pid).id == pid
-        assert client.products.set_price(pid, ProductPrice(version=1, price_minor=500))
-        assert client.products.set_quantity(pid, ProductQuantity(quantity=0)).id == pid
+        assert client.products.raw.get(pid).metadata.log_id == 9
+
+        assert client.products.update(pid, update_body).id == pid
+        assert client.products.raw.update(pid, update_body).metadata.log_id == 10
+
         del_raw = client.products.raw.delete(pid)
         assert del_raw.metadata.status_code == 204
+        assert del_raw.metadata.log_id == 11
         assert del_raw.data is None
         client.products.delete(pid)
 
+        assert client.products.add_variant(pid, variant_body).id == pid
+        assert client.products.raw.add_variant(pid, variant_body).metadata.log_id == 12
+
+        assert client.products.copy_variant_texts(pid, VariantTextsCopy()).applied == 1
+        assert (
+            client.products.raw.copy_variant_texts(
+                pid, VariantTextsCopy()
+            ).metadata.log_id
+            == 13
+        )
+
+        assert client.products.publish(pid).id == pid
+        assert client.products.raw.publish(pid).metadata.log_id == 14
+
+        assert client.products.unpublish(pid).id == pid
+        assert client.products.raw.unpublish(pid).metadata.log_id == 15
+
+        assert client.products.set_price(pid, price_body).id == pid
+        assert client.products.raw.set_price(pid, price_body).metadata.log_id == 16
+
+        assert client.products.set_quantity(pid, qty_body).id == pid
+        assert client.products.raw.set_quantity(pid, qty_body).metadata.log_id == 17
+
 
 @pytest.mark.anyio
-async def test_async_products_bulk_create_requires_key() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert request.headers["idempotency-key"] == "idem-async-bc"
-        return httpx.Response(
-            200,
-            json={
-                "status": True,
-                "data": {"created": 0, "failed": 0, "results": []},
-            },
-        )
+async def test_async_products_all_17_operations() -> None:
+    pid, gid = UUID(PID), UUID(GID)
+    create_body = ProductCreate(
+        price_minor=10000,
+        quantity=1,
+        subcategory_id=3,
+        cs2=Cs2LotInput(item_id=1, float="0.123456789012"),
+    )
+    bu_body = ProductBulkUpdate(items=[ProductBulkUpdateItem(id=pid, quantity=0)])
+    bc_body = ProductBulkCreate(
+        items=[
+            ProductBulkCreateItem(
+                price_minor=1000,
+                quantity=1,
+                subcategory_id=3,
+                client_ref="sku-1",
+            )
+        ]
+    )
+    group_body = ProductGroupWrite(product_ids=[pid])
+    update_body = ProductUpdate(
+        version=1, images=ProductImagesUpdate(keep=[UUID(IMG_ID)])
+    )
+    variant_body = ProductVariantCreate(value=10, price_minor=1000, quantity=1)
+    price_body = ProductPrice(version=1, price_minor=500)
+    qty_body = ProductQuantity(quantity=0)
 
     async with (
-        httpx.AsyncClient(transport=httpx.MockTransport(handler)) as ext,
+        httpx.AsyncClient(transport=httpx.MockTransport(_products_handler)) as ext,
         AsyncIziMarketClient("izp_prod_secret", http_client=ext) as client,
     ):
-        raw = await client.products.raw.bulk_create(
-            ProductBulkCreate(
-                items=[
-                    ProductBulkCreateItem(price_minor=100, quantity=1, subcategory_id=3)
-                ]
-            ),
-            idempotency_key="idem-async-bc",
+        assert (await client.products.list()).items[0].status is ProductStatus.ACTIVE
+        assert (await client.products.raw.list()).metadata.log_id == 1
+
+        created = await client.products.create(
+            create_body, idempotency_key="idem-prod-1"
         )
-        assert raw.data.created == 0
+        assert created.id == pid
+        assert (
+            await client.products.raw.create(create_body, idempotency_key="idem-prod-1")
+        ).metadata.log_id == 2
+
+        assert (await client.products.bulk_update(bu_body)).updated == 1
+        assert (await client.products.raw.bulk_update(bu_body)).metadata.log_id == 3
+
+        bc = await client.products.bulk_create(
+            bc_body, idempotency_key="idem-bulk-create-1"
+        )
+        assert bc.created == 1
+        assert (
+            await client.products.raw.bulk_create(
+                bc_body, idempotency_key="idem-bulk-create-1"
+            )
+        ).metadata.log_id == 4
+
+        assert (await client.products.create_group(group_body)).id == gid
+        assert (await client.products.raw.create_group(group_body)).metadata.log_id == 5
+
+        assert (await client.products.get_group(gid)).id == gid
+        assert (await client.products.raw.get_group(gid)).metadata.log_id == 6
+
+        assert (await client.products.replace_group(gid, group_body)).id == gid
+        assert (
+            await client.products.raw.replace_group(gid, group_body)
+        ).metadata.log_id == 7
+
+        disband_raw = await client.products.raw.disband_group(gid)
+        assert disband_raw.metadata.status_code == 204
+        assert disband_raw.metadata.log_id == 8
+        assert disband_raw.data is None
+        await client.products.disband_group(gid)
+
+        assert (await client.products.get(pid)).id == pid
+        assert (await client.products.raw.get(pid)).metadata.log_id == 9
+
+        assert (await client.products.update(pid, update_body)).id == pid
+        assert (
+            await client.products.raw.update(pid, update_body)
+        ).metadata.log_id == 10
+
+        del_raw = await client.products.raw.delete(pid)
+        assert del_raw.metadata.status_code == 204
+        assert del_raw.metadata.log_id == 11
+        assert del_raw.data is None
+        await client.products.delete(pid)
+
+        assert (await client.products.add_variant(pid, variant_body)).id == pid
+        assert (
+            await client.products.raw.add_variant(pid, variant_body)
+        ).metadata.log_id == 12
+
+        assert (
+            await client.products.copy_variant_texts(pid, VariantTextsCopy())
+        ).applied == 1
+        assert (
+            await client.products.raw.copy_variant_texts(pid, VariantTextsCopy())
+        ).metadata.log_id == 13
+
+        assert (await client.products.publish(pid)).id == pid
+        assert (await client.products.raw.publish(pid)).metadata.log_id == 14
+
+        assert (await client.products.unpublish(pid)).id == pid
+        assert (await client.products.raw.unpublish(pid)).metadata.log_id == 15
+
+        assert (await client.products.set_price(pid, price_body)).id == pid
+        assert (
+            await client.products.raw.set_price(pid, price_body)
+        ).metadata.log_id == 16
+
+        assert (await client.products.set_quantity(pid, qty_body)).id == pid
+        assert (
+            await client.products.raw.set_quantity(pid, qty_body)
+        ).metadata.log_id == 17
 
 
 def test_cs2_lot_input_float_accepts_str_float_and_none() -> None:

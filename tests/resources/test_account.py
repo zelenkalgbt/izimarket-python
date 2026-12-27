@@ -56,11 +56,18 @@ def test_sync_account_and_balance() -> None:
         assert acc.avatar.thumb is None
         assert acc.rating.average == 4.95
 
+        acc_raw = client.account.raw.get()
+        assert acc_raw.data == acc
+        assert acc_raw.metadata.log_id == 1
+
+        bal = client.account.balance()
+        assert isinstance(bal, Balance)
+        assert bal.available.amount_minor == 100000
+        assert type(bal.available.amount_minor) is int
+        assert bal.currency == "RUB"
+
         bal_raw = client.account.raw.balance()
-        assert isinstance(bal_raw.data, Balance)
-        assert bal_raw.data.available.amount_minor == 100000
-        assert type(bal_raw.data.available.amount_minor) is int
-        assert bal_raw.data.currency == "RUB"
+        assert bal_raw.data == bal
         assert bal_raw.metadata.log_id == 2
 
 
@@ -72,8 +79,10 @@ async def test_async_account_and_balance() -> None:
                 "status": True,
                 "data": {**ACCOUNT_PAYLOAD["data"], "avatar": None},  # type: ignore[dict-item]
             }
-            return httpx.Response(200, json=payload)
-        return httpx.Response(200, json=BALANCE_PAYLOAD)
+            return httpx.Response(200, headers={"X-Log-Id": "11"}, json=payload)
+        if request.url.path == "/api/public/v1/balance":
+            return httpx.Response(200, headers={"X-Log-Id": "12"}, json=BALANCE_PAYLOAD)
+        raise AssertionError(request.url.path)
 
     async with (
         httpx.AsyncClient(transport=httpx.MockTransport(handler)) as ext,
@@ -83,5 +92,10 @@ async def test_async_account_and_balance() -> None:
         assert acc.avatar is None
         raw_acc = await client.account.raw.get()
         assert raw_acc.data.number == 42
+        assert raw_acc.metadata.log_id == 11
+
         bal = await client.account.balance()
         assert bal.balance.amount_minor == 100500
+        raw_bal = await client.account.raw.balance()
+        assert raw_bal.data == bal
+        assert raw_bal.metadata.log_id == 12

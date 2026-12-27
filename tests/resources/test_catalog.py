@@ -174,6 +174,9 @@ async def test_async_catalog_uses_client_accept_language_and_handles_304() -> No
         tree = await client.catalog.tree()
         assert tree.items[0].slug == "games"
 
+        raw_tree = await client.catalog.raw.tree(accept_language="ru")
+        assert raw_tree.data.items[0].slug == "games"
+
         res = await client.catalog.subcategory_schema(3, if_none_match='"v9"')
         assert res.not_modified is True
         assert res.etag == '"v9"'
@@ -182,4 +185,4 @@ async def test_async_catalog_uses_client_accept_language_and_handles_304() -> No
         assert raw.data.data is not None
         assert raw.data.etag == '"v9"'
 
-    assert seen_langs == ["en", "en", "ru"]
+    assert seen_langs == ["en", "ru", "en", "ru"]
