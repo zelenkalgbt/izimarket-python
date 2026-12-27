@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -62,71 +63,142 @@ ORDER_DATA = {
 }
 
 
-def test_sync_orders_lifecycle_and_orders_rate_limit_bucket() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/api/public/v1/orders":
-            assert request.url.params["cursor"] == "c1"
-            assert "updated_since" in request.url.params
-            return httpx.Response(
-                200,
-                json={
-                    "status": True,
-                    "data": {
-                        "items": [ORDER_DATA],
-                        "has_next_page": True,
-                        "next_cursor": "c2",
-                    },
+def _orders_handler(request: httpx.Request) -> httpx.Response:
+    method = request.method
+    path = request.url.path
+    if method == "GET" and path == "/api/public/v1/orders":
+        assert request.url.params["cursor"] == "c1"
+        assert "updated_since" in request.url.params
+        return httpx.Response(
+            200,
+            headers={"X-Log-Id": "1"},
+            json={
+                "status": True,
+                "data": {
+                    "items": [ORDER_DATA],
+                    "has_next_page": True,
+                    "next_cursor": "c2",
                 },
-            )
-        if request.url.path.endswith("/refund"):
-            return httpx.Response(
-                200,
-                headers={
-                    "X-RateLimit-Limit": "300",
-                    "X-RateLimit-Remaining": "298",
-                    "X-RateLimit-Orders-Limit": "60",
-                    "X-RateLimit-Orders-Remaining": "58",
-                },
-                json={"status": True, "data": {**ORDER_DATA, "status": "refunded"}},
-            )
-        return httpx.Response(200, json={"status": True, "data": ORDER_DATA})
+            },
+        )
+    if method == "GET" and path == f"/api/public/v1/orders/{ORDER_ID}":
+        return httpx.Response(
+            200,
+            headers={"X-Log-Id": "2"},
+            json={"status": True, "data": ORDER_DATA},
+        )
+    if method == "POST" and path == f"/api/public/v1/orders/{ORDER_ID}/deliver":
+        assert json.loads(request.content.decode()) == {"content": "KEY-123"}
+        return httpx.Response(
+            200,
+            headers={"X-Log-Id": "3"},
+            json={"status": True, "data": {**ORDER_DATA, "status": "delivered"}},
+        )
+    if method == "POST" and path == f"/api/public/v1/orders/{ORDER_ID}/cancel":
+        assert json.loads(request.content.decode()) == {"reason": "Out of stock"}
+        return httpx.Response(
+            200,
+            headers={"X-Log-Id": "4"},
+            json={"status": True, "data": {**ORDER_DATA, "status": "cancelled"}},
+        )
+    if method == "POST" and path == f"/api/public/v1/orders/{ORDER_ID}/refund":
+        return httpx.Response(
+            200,
+            headers={
+                "X-Log-Id": "5",
+                "X-RateLimit-Limit": "300",
+                "X-RateLimit-Remaining": "298",
+                "X-RateLimit-Orders-Limit": "60",
+                "X-RateLimit-Orders-Remaining": "58",
+            },
+            json={"status": True, "data": {**ORDER_DATA, "status": "refunded"}},
+        )
+    raise AssertionError(f"{method} {request.url}")
 
+
+def test_sync_orders_lifecycle_and_orders_rate_limit_bucket() -> None:
+    since = datetime(2026, 12, 26, 0, 0, tzinfo=UTC)
     with (
-        httpx.Client(transport=httpx.MockTransport(handler)) as ext,
+        httpx.Client(transport=httpx.MockTransport(_orders_handler)) as ext,
         IziMarketClient("izp_ord_secret", http_client=ext) as client,
     ):
         oid = UUID(ORDER_ID)
-        page = client.orders.list(
-            cursor="c1",
-            updated_since=datetime(2026, 12, 26, 0, 0, tzinfo=UTC),
-        )
+        page = client.orders.list(cursor="c1", updated_since=since)
         assert page.next_cursor == "c2"
         assert page.items[0].created_at is None
         assert page.items[0].status is OrderStatus.PAID
         assert page.items[0].buyer.parameters[0].group_id == 7
+        page_raw = client.orders.raw.list(cursor="c1", updated_since=since)
+        assert page_raw.data == page
+        assert page_raw.metadata.log_id == 1
 
-        assert client.orders.get(oid).id == oid
-        assert client.orders.deliver(oid, OrderDeliver(content="KEY-123")).id == oid
-        assert client.orders.cancel(oid, OrderCancel(reason="Out of stock")).id == oid
+        fetched = client.orders.get(oid)
+        assert fetched.id == oid
+        fetched_raw = client.orders.raw.get(oid)
+        assert fetched_raw.data == fetched
+        assert fetched_raw.metadata.log_id == 2
 
+        delivered = client.orders.deliver(oid, OrderDeliver(content="KEY-123"))
+        assert delivered.id == oid
+        delivered_raw = client.orders.raw.deliver(oid, OrderDeliver(content="KEY-123"))
+        assert delivered_raw.data == delivered
+        assert delivered_raw.metadata.log_id == 3
+
+        cancelled = client.orders.cancel(oid, OrderCancel(reason="Out of stock"))
+        assert cancelled.id == oid
+        cancelled_raw = client.orders.raw.cancel(
+            oid, OrderCancel(reason="Out of stock")
+        )
+        assert cancelled_raw.data == cancelled
+        assert cancelled_raw.metadata.log_id == 4
+
+        assert client.orders.refund(oid).status is OrderStatus.REFUNDED
         refunded = client.orders.raw.refund(oid)
         assert refunded.data.status is OrderStatus.REFUNDED
+        assert refunded.metadata.log_id == 5
         assert refunded.metadata.rate_limit is not None
         assert refunded.metadata.rate_limit.orders is not None
         assert refunded.metadata.rate_limit.orders.remaining == 58
 
 
 @pytest.mark.anyio
-async def test_async_orders_get_and_refund() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"status": True, "data": ORDER_DATA})
-
+async def test_async_orders_lifecycle() -> None:
+    since = datetime(2026, 12, 26, 0, 0, tzinfo=UTC)
     async with (
-        httpx.AsyncClient(transport=httpx.MockTransport(handler)) as ext,
+        httpx.AsyncClient(transport=httpx.MockTransport(_orders_handler)) as ext,
         AsyncIziMarketClient("izp_ord_secret", http_client=ext) as client,
     ):
         oid = UUID(ORDER_ID)
+        page = await client.orders.list(cursor="c1", updated_since=since)
+        assert page.next_cursor == "c2"
+        page_raw = await client.orders.raw.list(cursor="c1", updated_since=since)
+        assert page_raw.data == page
+        assert page_raw.metadata.log_id == 1
+
         order = await client.orders.get(oid)
         assert order.amount.amount_minor == 5000
+        order_raw = await client.orders.raw.get(oid)
+        assert order_raw.data == order
+        assert order_raw.metadata.log_id == 2
+
+        delivered = await client.orders.deliver(oid, OrderDeliver(content="KEY-123"))
+        assert delivered.id == oid
+        delivered_raw = await client.orders.raw.deliver(
+            oid, OrderDeliver(content="KEY-123")
+        )
+        assert delivered_raw.data == delivered
+        assert delivered_raw.metadata.log_id == 3
+
+        cancelled = await client.orders.cancel(oid, OrderCancel(reason="Out of stock"))
+        assert cancelled.id == oid
+        cancelled_raw = await client.orders.raw.cancel(
+            oid, OrderCancel(reason="Out of stock")
+        )
+        assert cancelled_raw.data == cancelled
+        assert cancelled_raw.metadata.log_id == 4
+
+        refunded = await client.orders.refund(oid)
+        assert refunded.status is OrderStatus.REFUNDED
         raw = await client.orders.raw.refund(oid)
-        assert raw.data.id == oid
+        assert raw.data == refunded
+        assert raw.metadata.log_id == 5

@@ -41,36 +41,71 @@ def test_sync_media_upload_and_get() -> None:
         if request.method == "GET" and request.url.path == (
             f"/api/public/v1/media/{UPLOAD_ID}"
         ):
-            return httpx.Response(200, json=UPLOAD_PAYLOAD)
+            return httpx.Response(200, headers={"X-Log-Id": "2"}, json=UPLOAD_PAYLOAD)
         raise AssertionError(f"{request.method} {request.url.path}")
 
     with (
         httpx.Client(transport=httpx.MockTransport(handler)) as ext,
         IziMarketClient("izp_media_secret", http_client=ext) as client,
     ):
+        uploaded = client.media.upload(
+            MultipartFile("pic.png", b"png-data", "image/png"),
+            idempotency_key="idem-media-1",
+        )
+        assert uploaded.id == UUID(UPLOAD_ID)
+        assert uploaded.status is ImageUploadStatus.PENDING
+
         raw = client.media.raw.upload(
             MultipartFile("pic.png", b"png-data", "image/png"),
             idempotency_key="idem-media-1",
         )
         assert raw.metadata.idempotent_replayed is True
-        assert raw.data.id == UUID(UPLOAD_ID)
-        assert raw.data.status is ImageUploadStatus.PENDING
+        assert raw.data == uploaded
 
         fetched = client.media.get(UUID(UPLOAD_ID))
         assert fetched.width == 800
+
+        fetched_raw = client.media.raw.get(UUID(UPLOAD_ID))
+        assert fetched_raw.data == fetched
+        assert fetched_raw.metadata.log_id == 2
 
 
 @pytest.mark.anyio
 async def test_async_media_upload_and_get() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
-        status = 201 if request.method == "POST" else 200
-        return httpx.Response(status, json=UPLOAD_PAYLOAD)
+        if request.method == "POST" and request.url.path == "/api/public/v1/media":
+            assert request.headers["idempotency-key"] == "idem-media-2"
+            assert "multipart/form-data" in request.headers["content-type"]
+            assert b'name="file"' in request.content
+            return httpx.Response(
+                201,
+                headers={"X-Log-Id": "11"},
+                json=UPLOAD_PAYLOAD,
+            )
+        if request.method == "GET" and request.url.path == (
+            f"/api/public/v1/media/{UPLOAD_ID}"
+        ):
+            return httpx.Response(200, headers={"X-Log-Id": "12"}, json=UPLOAD_PAYLOAD)
+        raise AssertionError(f"{request.method} {request.url.path}")
 
     async with (
         httpx.AsyncClient(transport=httpx.MockTransport(handler)) as ext,
         AsyncIziMarketClient("izp_media_secret", http_client=ext) as client,
     ):
-        uploaded = await client.media.upload(MultipartFile("pic.png", b"png-data"))
+        uploaded = await client.media.upload(
+            MultipartFile("pic.png", b"png-data"),
+            idempotency_key="idem-media-2",
+        )
         assert uploaded.size_bytes == 12345
+        raw_upload = await client.media.raw.upload(
+            MultipartFile("pic.png", b"png-data"),
+            idempotency_key="idem-media-2",
+        )
+        assert raw_upload.data == uploaded
+        assert raw_upload.metadata.log_id == 11
+
+        fetched = await client.media.get(UUID(UPLOAD_ID))
+        assert fetched.id == UUID(UPLOAD_ID)
         raw = await client.media.raw.get(UUID(UPLOAD_ID))
-        assert raw.data.id == UUID(UPLOAD_ID)
+        assert raw.data == fetched
+        assert raw.metadata.log_id == 12

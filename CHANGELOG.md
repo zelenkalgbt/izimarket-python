@@ -21,4 +21,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `izimarket.webhooks` — incoming webhook HMAC-SHA256 signature verification (`verify_signature`, `HmacSignatureVerifier`).
 - Secret masking and redaction for `izp_…`, `izs_…`, and `Bearer` tokens in `repr()` and exception messages.
 - PEP 561 `py.typed` marker and verified compatibility with Python `3.11`–`3.15`.
-- User documentation, 8 runnable examples, and `pytest-cov` configuration.
+- User documentation, 12 runnable examples, and `pytest-cov` configuration.

@@ -45,7 +45,7 @@ def test_all_markdown_relative_links_resolve() -> None:
 
 def test_examples_compile_import_and_contain_no_secrets_or_private_imports() -> None:
     examples = sorted((ROOT / "docs" / "examples").glob("*.py"))
-    assert len(examples) == 8
+    assert len(examples) == 12
 
     for example in examples:
         source = example.read_text(encoding="utf-8")

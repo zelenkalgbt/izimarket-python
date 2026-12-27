@@ -68,46 +68,61 @@ CHAT_DETAIL_DATA = {
 }
 
 
-def test_sync_chats_operations() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/api/public/v1/chats":
-            return httpx.Response(
-                200,
-                json={
-                    "status": True,
-                    "data": {
-                        "items": [CHAT_DATA],
-                        "has_next_page": False,
-                        "next_cursor": None,
-                    },
+def _chats_handler(request: httpx.Request) -> httpx.Response:
+    method = request.method
+    path = request.url.path
+    if method == "GET" and path == "/api/public/v1/chats":
+        assert request.url.params["unread_only"] == "true"
+        return httpx.Response(
+            200,
+            headers={"X-Log-Id": "1"},
+            json={
+                "status": True,
+                "data": {
+                    "items": [CHAT_DATA],
+                    "has_next_page": False,
+                    "next_cursor": None,
                 },
-            )
-        if request.url.path == "/api/public/v1/chats/media":
-            assert b'name="file"' in request.content
+            },
+        )
+    if method == "POST" and path == "/api/public/v1/chats/media":
+        assert b'name="file"' in request.content
+        return httpx.Response(
+            201,
+            headers={"X-Log-Id": "2"},
+            json={
+                "status": True,
+                "data": {
+                    "id": UPLOAD_ID,
+                    "status": "ready",
+                    "expires_at": "2026-12-27T10:00:00+00:00",
+                    "url": "https://cdn/u.png",
+                    "mime": "image/png",
+                    "width": 10,
+                    "height": 10,
+                    "size_bytes": 100,
+                },
+            },
+        )
+    if method == "GET" and path == f"/api/public/v1/chats/{CHAT_ID}":
+        return httpx.Response(
+            200,
+            headers={"X-Log-Id": "3"},
+            json={"status": True, "data": CHAT_DETAIL_DATA},
+        )
+    if path == f"/api/public/v1/chats/{CHAT_ID}/messages":
+        if method == "POST":
+            assert request.headers["idempotency-key"] == "idem-msg-1"
             return httpx.Response(
                 201,
-                json={
-                    "status": True,
-                    "data": {
-                        "id": UPLOAD_ID,
-                        "status": "ready",
-                        "expires_at": "2026-12-27T10:00:00+00:00",
-                        "url": "https://cdn/u.png",
-                        "mime": "image/png",
-                        "width": 10,
-                        "height": 10,
-                        "size_bytes": 100,
-                    },
-                },
+                headers={"X-Log-Id": "5"},
+                json={"status": True, "data": MESSAGE_DATA},
             )
-        if request.url.path == f"/api/public/v1/chats/{CHAT_ID}":
-            return httpx.Response(200, json={"status": True, "data": CHAT_DETAIL_DATA})
-        if request.url.path == f"/api/public/v1/chats/{CHAT_ID}/messages":
-            if request.method == "POST":
-                assert request.headers["idempotency-key"] == "idem-msg-1"
-                return httpx.Response(201, json={"status": True, "data": MESSAGE_DATA})
+        if method == "GET":
+            assert request.url.params["after_seq"] == "0"
             return httpx.Response(
                 200,
+                headers={"X-Log-Id": "4"},
                 json={
                     "status": True,
                     "data": {
@@ -119,41 +134,111 @@ def test_sync_chats_operations() -> None:
                     },
                 },
             )
-        if request.url.path == f"/api/public/v1/chats/{CHAT_ID}/read":
-            return httpx.Response(
-                200,
-                json={"status": True, "data": {"last_read_seq": 1, "unread_count": 0}},
-            )
-        raise AssertionError(f"{request.method} {request.url}")
+    if method == "POST" and path == f"/api/public/v1/chats/{CHAT_ID}/read":
+        return httpx.Response(
+            200,
+            headers={"X-Log-Id": "6"},
+            json={"status": True, "data": {"last_read_seq": 1, "unread_count": 0}},
+        )
+    raise AssertionError(f"{method} {request.url}")
 
+
+def test_sync_chats_operations() -> None:
     with (
-        httpx.Client(transport=httpx.MockTransport(handler)) as ext,
+        httpx.Client(transport=httpx.MockTransport(_chats_handler)) as ext,
         IziMarketClient("izp_chat_secret", http_client=ext) as client,
     ):
         cid = UUID(CHAT_ID)
         chats = client.chats.list(unread_only=True)
         assert chats.items[0].id == cid
+        chats_raw = client.chats.raw.list(unread_only=True)
+        assert chats_raw.data == chats
+        assert chats_raw.metadata.log_id == 1
 
         img = client.chats.upload_image(MultipartFile("c.png", b"data"))
         assert img.id == UUID(UPLOAD_ID)
+        img_raw = client.chats.raw.upload_image(MultipartFile("c.png", b"data"))
+        assert img_raw.data == img
+        assert img_raw.metadata.log_id == 2
 
         detail = client.chats.get(cid)
         assert (
             detail.write_blocked_reason is ChatWriteBlockedReason.DIRECT_REPLY_AWAITED
         )
+        detail_raw = client.chats.raw.get(cid)
+        assert detail_raw.data == detail
+        assert detail_raw.metadata.log_id == 3
 
         msgs = client.chats.list_messages(cid, after_seq=0)
         assert msgs.items[0].images[0] is None
         assert msgs.items[0].attachments[0].id == "legacy-str-id"
         assert msgs.items[0].type is ChatMessageType.TEXT
+        msgs_raw = client.chats.raw.list_messages(cid, after_seq=0)
+        assert msgs_raw.data == msgs
+        assert msgs_raw.metadata.log_id == 4
 
         sent = client.chats.send_message(
             cid, ChatMessageCreate(text="Hello"), idempotency_key="idem-msg-1"
         )
         assert sent.id == UUID(MSG_ID)
+        sent_raw = client.chats.raw.send_message(
+            cid, ChatMessageCreate(text="Hello"), idempotency_key="idem-msg-1"
+        )
+        assert sent_raw.data == sent
+        assert sent_raw.metadata.log_id == 5
 
         assert client.chats.mark_read(cid).unread_count == 0
-        assert client.chats.mark_read(cid, ChatRead(seq=1)).last_read_seq == 1
+        read_marker = client.chats.mark_read(cid, ChatRead(seq=1))
+        assert read_marker.last_read_seq == 1
+        read_raw = client.chats.raw.mark_read(cid, ChatRead(seq=1))
+        assert read_raw.data == read_marker
+        assert read_raw.metadata.log_id == 6
+
+
+@pytest.mark.anyio
+async def test_async_chats_operations() -> None:
+    async with (
+        httpx.AsyncClient(transport=httpx.MockTransport(_chats_handler)) as ext,
+        AsyncIziMarketClient("izp_chat_secret", http_client=ext) as client,
+    ):
+        cid = UUID(CHAT_ID)
+        chats = await client.chats.list(unread_only=True)
+        assert chats.items[0].id == cid
+        chats_raw = await client.chats.raw.list(unread_only=True)
+        assert chats_raw.data == chats
+        assert chats_raw.metadata.log_id == 1
+
+        img = await client.chats.upload_image(MultipartFile("c.png", b"data"))
+        assert img.id == UUID(UPLOAD_ID)
+        img_raw = await client.chats.raw.upload_image(MultipartFile("c.png", b"data"))
+        assert img_raw.data == img
+        assert img_raw.metadata.log_id == 2
+
+        detail = await client.chats.get(cid)
+        assert detail.id == cid
+        detail_raw = await client.chats.raw.get(cid)
+        assert detail_raw.data == detail
+        assert detail_raw.metadata.log_id == 3
+
+        msgs = await client.chats.list_messages(cid, after_seq=0)
+        assert msgs.items[0].id == UUID(MSG_ID)
+        msgs_raw = await client.chats.raw.list_messages(cid, after_seq=0)
+        assert msgs_raw.data == msgs
+        assert msgs_raw.metadata.log_id == 4
+
+        sent = await client.chats.send_message(
+            cid, ChatMessageCreate(text="Hello"), idempotency_key="idem-msg-1"
+        )
+        assert sent.id == UUID(MSG_ID)
+        sent_raw = await client.chats.raw.send_message(
+            cid, ChatMessageCreate(text="Hello"), idempotency_key="idem-msg-1"
+        )
+        assert sent_raw.data == sent
+        assert sent_raw.metadata.log_id == 5
+
+        read_raw = await client.chats.raw.mark_read(cid, ChatRead(seq=1))
+        assert read_raw.data.last_read_seq == 1
+        assert read_raw.metadata.log_id == 6
 
 
 @pytest.mark.anyio

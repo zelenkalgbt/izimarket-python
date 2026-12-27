@@ -1852,15 +1852,19 @@ All 23 catalog event types in `WebhookEventType`:
 
 ## Runnable Examples
 
-Each script in `docs/examples/` reads your seller key from `IZIMARKET_API_KEY`:
+Each script in `docs/examples/` reads your seller key from `IZIMARKET_API_KEY` (except `09_verify_webhook.py`, which runs offline using `IZIMARKET_WEBHOOK_SECRET`):
 
 | Example | What It Demonstrates |
 | --- | --- |
-| [`01_quickstart_sync.py`](examples/01_quickstart_sync.py) | `key.me()`, `account.get()`, `account.balance()`, `.raw` headers |
-| [`02_catalog_and_conditional_schema.py`](examples/02_catalog_and_conditional_schema.py) | `catalog.tree()`, `accept_language`, `If-None-Match` / `304 Not Modified` |
-| [`03_products_crud_and_prices.py`](examples/03_products_crud_and_prices.py) | `iter_page_items`, draft create, price/quantity update, `StaleVersionError`, delete |
-| [`04_stock_management.py`](examples/04_stock_management.py) | `stock.add` with `idempotency_key`, `rejected`, `iter_stateless_items`, `bulk_delete` |
-| [`05_orders_fulfillment_and_retry.py`](examples/05_orders_fulfillment_and_retry.py) | `iter_cursor_items`, `orders.deliver` (`orders` rate-limit bucket), explicit `call_with_retry` |
-| [`06_chats_async.py`](examples/06_chats_async.py) | `AsyncIziMarketClient`, unread chats, multipart image upload, send message, mark read |
-| [`07_webhooks_and_analytics.py`](examples/07_webhooks_and_analytics.py) | `webhooks.put`, `ping`, `list_deliveries`, `redeliver` (`202`), `analytics.get` |
-| [`08_escape_hatch_and_bulk.py`](examples/08_escape_hatch_and_bulk.py) | `bulk_create` (required `idempotency_key`), `bulk_update`, `UnknownVariant`, `request_raw` |
+| [`01_introduction.py`](examples/01_introduction.py) | Sync quickstart: `key.me()`, `account.get()`, `account.balance()`, `.raw` headers, minor-unit formatting |
+| [`02_async_introduction.py`](examples/02_async_introduction.py) | Async quickstart: `AsyncIziMarketClient` and concurrent reads with `asyncio.gather` |
+| [`03_browse_catalog.py`](examples/03_browse_catalog.py) | `catalog.tree()`, `accept_language`, seller schema fields, `If-None-Match` / `304 Not Modified` |
+| [`04_manage_products.py`](examples/04_manage_products.py) | `iter_page_items`, draft create, `set_price` / `set_quantity`, `StaleVersionError`, delete |
+| [`05_bulk_update_prices.py`](examples/05_bulk_update_prices.py) | Warehouse price sync with `bulk_update` (dry-run by default), handling `UnknownVariant` |
+| [`06_manage_stock.py`](examples/06_manage_stock.py) | `stock.add` with `idempotency_key` and skipped rejections, `iter_stateless_items`, `bulk_delete` |
+| [`07_fulfill_orders.py`](examples/07_fulfill_orders.py) | `iter_cursor_items`, explicit `call_with_retry`, `orders.raw.deliver` (`X-RateLimit-Orders-*`) |
+| [`08_reply_to_chats.py`](examples/08_reply_to_chats.py) | Async unread chats (`aiter_cursor_items`), `can_write`, `send_message`, `mark_read` |
+| [`09_verify_webhook.py`](examples/09_verify_webhook.py) | Incoming HMAC-SHA256 `verify_signature`, `WebhookEventEnvelope`, deduplication header, rejection check |
+| [`10_errors_and_retries.py`](examples/10_errors_and_retries.py) | Explicit `RetryPolicy`, `call_with_retry`, and typed exception handling |
+| [`11_list_products.py`](examples/11_list_products.py) | Read-only listing of seller products with `status` / `search` / `sort` filters and `iter_page_items` |
+| [`12_list_orders.py`](examples/12_list_orders.py) | Read-only listing of seller sales/orders with `status` / date-range filters and `iter_cursor_items` |

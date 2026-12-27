@@ -1,10 +1,9 @@
-"""Sync paid orders with cursor pagination, explicit retry, and delivery.
+"""Poll paid orders with cursor pagination and deliver them explicitly.
 
 Required scopes: ``orders:read``, ``orders:write``.
 
 Run:
-    IZIMARKET_API_KEY="izp_..." \
-        uv run python docs/examples/05_orders_fulfillment_and_retry.py
+    IZIMARKET_API_KEY="izp_..." uv run python docs/examples/07_fulfill_orders.py
 """
 
 from __future__ import annotations
@@ -16,11 +15,14 @@ import izimarket
 
 def main() -> None:
     api_key = os.environ["IZIMARKET_API_KEY"]
-    policy = izimarket.retry.RetryPolicy(
-        max_attempts=3, max_delay=30.0, respect_retry_after=True
+    read_retry = izimarket.retry.RetryPolicy(
+        max_attempts=3,
+        max_delay=30.0,
+        respect_retry_after=True,
     )
 
     with izimarket.IziMarketClient(api_key) as client:
+        # Wrap safe read requests explicitly with call_with_retry.
         for order in izimarket.pagination.iter_cursor_items(
             lambda cursor: izimarket.retry.call_with_retry(
                 lambda: client.orders.list(
@@ -28,16 +30,19 @@ def main() -> None:
                     cursor=cursor,
                     limit=20,
                 ),
-                policy=policy,
+                policy=read_retry,
             ),
             max_pages=2,
         ):
-            print(f"Paid order {order.id}: {order.product_title}")
-            # Deliver using .raw to observe the dedicated X-RateLimit-Orders-* window.
+            print(
+                f"Paid order {order.id}: {order.product_title} (qty={order.quantity})"
+            )
+
+            # Deliveries use the dedicated X-RateLimit-Orders-* bucket.
             raw = client.orders.raw.deliver(
                 order.id,
                 izimarket.models.OrderDeliver(
-                    content="Replace with actual delivery content"
+                    content="Replace with actual delivered goods"
                 ),
             )
             print(f"  Delivered -> status={raw.data.status}")

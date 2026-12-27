@@ -36,8 +36,9 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/zelenkalgbt/izimarket-python"
+Documentation = "https://github.com/zelenkalgbt/izimarket-python/blob/main/docs/README.md"
 Repository = "https://github.com/zelenkalgbt/izimarket-python"
-Issues = "https://github.com/zelenkalgbt/izimarket-python/issues"
+Changelog = "https://github.com/zelenkalgbt/izimarket-python/blob/main/CHANGELOG.md"
 
 [dependency-groups]
 dev = [
