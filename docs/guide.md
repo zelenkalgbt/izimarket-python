@@ -259,6 +259,7 @@ if second.not_modified:
     # second.data is None; ETag and metadata remain populated
     print("Unchanged:", second.etag)
 else:
+    assert second.data is not None
     print("Updated schema version:", second.data.version)
 ```
 

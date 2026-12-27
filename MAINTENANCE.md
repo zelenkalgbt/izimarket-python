@@ -94,7 +94,7 @@ Enforced by `tests/architecture/`:
 ## 6. Testing & Verification
 
 - Use `pytest` with `httpx.MockTransport` (offline only, no real keys or network calls).
-- Contract tests cover OpenAPI paths/operations (`tests/contract/test_openapi_coverage.py`), refusal examples (`tests/contract/test_openapi_examples.py`), and docs/links/version sync (`tests/contract/test_docs_and_examples.py`).
+- Contract tests cover OpenAPI paths/operations (`tests/contract/test_openapi_coverage.py`), refusal examples (`tests/contract/test_openapi_examples.py`), and docs/links/signatures/version sync (`tests/contract/test_docs.py`).
 - Test sync, async, and `.raw` paths for auth headers, request serialization, envelope unwrapping, `204`/`304`, typed error parsing, response metadata headers, `Idempotency-Key`, and multipart uploads.
 - The coverage badge in `README.md` (`img.shields.io/badge/coverage-<N>%25-...`) is static; update it whenever the `TOTAL` percentage reported by `uv run pytest --cov` changes.
 
@@ -154,7 +154,7 @@ rm -rf dist && uv build
 ### Tagging Checklist
 
 1. Ensure the working tree is clean on `main` and synced with `origin/main`.
-2. Bump the version in **both** places (verified by `tests/contract/test_docs_and_examples.py`) and update `CHANGELOG.md`:
+2. Bump the version in **both** places (verified by `tests/contract/test_docs.py`) and update `CHANGELOG.md`:
    - `pyproject.toml`: `uv version --bump patch` (or `minor`, `major`, or explicit `X.Y.Z`).
    - `src/izimarket/__init__.py`: `__version__ = "X.Y.Z"`.
 3. Run the canonical verification suite from [Section 6](#6-testing--verification) and update the static coverage badge in `README.md` if the `TOTAL` percentage changed.

@@ -10,7 +10,7 @@
 [![Python versions](https://img.shields.io/pypi/pyversions/izimarket)](https://pypi.org/project/izimarket/)
 [![Typing: typed](https://img.shields.io/badge/typing-typed-blue)](https://typing.python.org/en/latest/spec/distributing.html#packaging-type-information)
 [![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI-3.1-green)](https://izi.market/developers/docs)
-![Coverage: 98%](https://img.shields.io/badge/coverage-98%25-brightgreen)
+![Coverage: 100%](https://img.shields.io/badge/coverage-100%25-brightgreen)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/zelenkalgbt/izimarket-python/blob/main/LICENSE)
 
 Explicit, typed Python SDK for the [IziMarket Seller Public API](https://api.izi.market).
