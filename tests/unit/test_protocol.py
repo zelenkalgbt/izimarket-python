@@ -179,6 +179,10 @@ def test_header_parser_handles_http_date_and_malformed_values() -> None:
     zero_log = parser.parse(200, {"X-Log-Id": "0"})
     assert zero_log.log_id is None
 
+    blank_vals = parser.parse(503, {"X-Log-Id": "   ", "Retry-After": "   "})
+    assert blank_vals.log_id is None
+    assert blank_vals.retry_after is None
+
 
 def test_error_mapper_replays_all_69_openapi_refusal_examples() -> None:
     mapper = ErrorMapper()
@@ -266,6 +270,15 @@ def test_error_mapper_handles_unknown_codes_and_non_json_proxy_errors() -> None:
     assert type(future_err) is IziMarketAPIError
     assert future_err.code == "future_teapot"
     assert future_err.details == {"extra": True}
+
+    empty_fields_err = mapper.map_error(
+        status_code=500,
+        payload={"status": False, "data": {"code": "", "message": ""}},
+        metadata=HeaderParser().parse(500, {}),
+    )
+    assert type(empty_fields_err) is IziMarketAPIError
+    assert empty_fields_err.code is None
+    assert empty_fields_err.message == "HTTP 500"
 
 
 @pytest.mark.anyio

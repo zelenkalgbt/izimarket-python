@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -11,7 +12,13 @@ import httpx
 import pytest
 from pydantic import BaseModel, ConfigDict, Field
 
-from izimarket._http.pipeline import encode_json_body, encode_params, join_url
+from izimarket._endpoints import optional_headers
+from izimarket._http.pipeline import (
+    build_request_kwargs,
+    encode_json_body,
+    encode_params,
+    join_url,
+)
 from izimarket._http.protocols import ProtocolCodecs
 from izimarket._http.request import (
     MultipartFile,
@@ -20,6 +27,7 @@ from izimarket._http.request import (
     identity_parser,
 )
 from izimarket._http.transport import AsyncTransport, SyncTransport
+from izimarket._protocol import EnvelopeCodec, ErrorMapper, HeaderParser
 from izimarket.errors import (
     APIConnectionError,
     APITimeoutError,
@@ -28,7 +36,7 @@ from izimarket.errors import (
     ResponseDecodeError,
     TransportError,
 )
-from izimarket.types import UNSET, ConditionalResponse
+from izimarket.types import UNSET, ConditionalResponse, strip_unset
 
 
 class SamplePatch(BaseModel):
@@ -79,7 +87,39 @@ def test_encode_params_drops_unset_and_none_and_formats_scalars() -> None:
         "unread_only": True,
         "tags": ["a", "b"],
     }
-    assert encode_params({"a": None, "b": UNSET}) is None
+    assert encode_params({"a": None, "b": UNSET, "empty_seq": [None, UNSET]}) is None
+    assert encode_params({"amount": Decimal("1.50")}) == {"amount": "1.50"}
+
+
+def test_unset_repr_and_strip_unset_sequences() -> None:
+    assert repr(UNSET) == "UNSET"
+    assert strip_unset(["a", UNSET, {"k": UNSET, "v": 1}]) == ["a", {"v": 1}]
+    assert strip_unset(("a", UNSET, None)) == ("a", None)
+
+
+def test_optional_headers_rejects_blank_idempotency_key() -> None:
+    with pytest.raises(ValueError, match="idempotency_key"):
+        optional_headers(idempotency_key="   ")
+    assert optional_headers(idempotency_key="valid-key-1") == {
+        "Idempotency-Key": "valid-key-1"
+    }
+
+
+def test_build_request_kwargs_without_auth() -> None:
+    codecs = ProtocolCodecs(
+        auth=None,
+        envelope_codec=EnvelopeCodec(),
+        header_parser=HeaderParser(),
+        error_mapper=ErrorMapper(),
+    )
+    spec = RequestSpec(method="get", path="/ping", parser=identity_parser)
+    kwargs = build_request_kwargs(
+        spec,
+        base_url="https://api.izi.market",
+        codecs=codecs,
+    )
+    assert kwargs["headers"] == {}
+    assert kwargs["method"] == "GET"
 
 
 def test_encode_json_body_preserves_null_and_drops_unset() -> None:
@@ -245,6 +285,20 @@ def test_sync_transport_maps_errors_and_wraps_httpx_failures(
             )
         if request.url.path == "/api/public/v1/bad-json":
             return httpx.Response(200, content=b"{invalid")
+        if request.url.path == "/api/public/v1/empty-json":
+            return httpx.Response(200, content=b"")
+        if request.url.path == "/api/public/v1/refusal-200":
+            return httpx.Response(
+                200,
+                json={
+                    "status": False,
+                    "data": {"code": "soft_refusal", "message": "denied"},
+                },
+            )
+        if request.url.path == "/api/public/v1/bad-gateway":
+            return httpx.Response(502, content=b"<html>Bad Gateway</html>")
+        if request.url.path == "/api/public/v1/empty-error":
+            return httpx.Response(502, content=b"")
         if request.url.path == "/api/public/v1/timeout":
             raise httpx.ReadTimeout("timed out")
         if request.url.path == "/api/public/v1/network":
@@ -290,6 +344,61 @@ def test_sync_transport_maps_errors_and_wraps_httpx_failures(
                 RequestSpec(
                     method="GET",
                     path="/bad-json",
+                    api_prefix="/api/public/v1",
+                    parser=identity_parser,
+                )
+            )
+
+        with pytest.raises(ResponseDecodeError, match="empty response"):
+            transport.execute(
+                RequestSpec(
+                    method="GET",
+                    path="/empty-json",
+                    api_prefix="/api/public/v1",
+                    parser=identity_parser,
+                )
+            )
+
+        with pytest.raises(IziMarketAPIError) as refusal_200_info:
+            transport.execute(
+                RequestSpec(
+                    method="GET",
+                    path="/refusal-200",
+                    api_prefix="/api/public/v1",
+                    parser=identity_parser,
+                )
+            )
+        assert refusal_200_info.value.code == "soft_refusal"
+
+        with pytest.raises(IziMarketAPIError) as gw_info:
+            transport.execute(
+                RequestSpec(
+                    method="GET",
+                    path="/bad-gateway",
+                    api_prefix="/api/public/v1",
+                    parser=identity_parser,
+                )
+            )
+        assert gw_info.value.status_code == 502
+        assert "Bad Gateway" in gw_info.value.message
+
+        with pytest.raises(IziMarketAPIError) as empty_err_info:
+            transport.execute(
+                RequestSpec(
+                    method="GET",
+                    path="/empty-error",
+                    api_prefix="/api/public/v1",
+                    parser=identity_parser,
+                )
+            )
+        assert empty_err_info.value.status_code == 502
+        assert empty_err_info.value.message == "HTTP 502"
+
+        with pytest.raises(ValueError, match=r"ResponseKind\.CONDITIONAL"):
+            transport.execute_conditional(
+                RequestSpec(
+                    method="GET",
+                    path="/wrong-kind",
                     api_prefix="/api/public/v1",
                     parser=identity_parser,
                 )
@@ -378,8 +487,21 @@ async def test_async_transport_parity_and_non_closure(
                 )
             )
         assert isinstance(exc_info.value.__cause__, httpx.ReadTimeout)
+
+        with pytest.raises(ValueError, match=r"ResponseKind\.CONDITIONAL"):
+            await transport.execute_conditional(
+                RequestSpec(
+                    method="GET",
+                    path="/wrong-kind",
+                    api_prefix="/api/public/v1",
+                    parser=identity_parser,
+                )
+            )
     finally:
         await transport.aclose()
 
     assert external.is_closed is False
     await external.aclose()
+
+    owned = AsyncTransport(base_url="https://api.izi.market", codecs=stub_codecs)
+    await owned.aclose()
