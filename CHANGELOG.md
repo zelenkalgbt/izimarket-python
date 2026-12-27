@@ -1,16 +1,30 @@
 # Changelog
 
-All notable changes to this project will be documented in this file.
+This file lists changes for each released version of `izimarket`.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.1] - 2026-12-27
+
+### Changed
+
+- Rewrote `README.md` `Features` and `Usage` sections to focus on SDK capabilities and read the seller key from `IZIMARKET_API_KEY`.
+- Restructured user documentation from a single `docs/README.md` into Diátaxis pages (`docs/README.md`, `docs/guide.md`, `docs/resources.md`, `docs/models.md`, `docs/errors.md`, `docs/helpers.md`) with standardized typed method signatures across all `48` operations.
+- Replaced ambiguous phrasing across documentation (`README.md`, `CHANGELOG.md`, `docs/`, `MAINTENANCE.md`).
+- Expanded PyPI package classifiers in `pyproject.toml`.
+
+### Removed
+
+- Removed `docs/examples/` (12 runnable example scripts) and the corresponding example check from `tests/contract/test_docs_and_examples.py`.
+- Removed the first-release artifact check from `MAINTENANCE.md`.
 
 ## [0.1.0] - 2026-12-27
 
 ### Added
 
 - Synchronous (`IziMarketClient`) and asynchronous (`AsyncIziMarketClient`) clients backed by `httpx`, with context-manager lifecycle and caller-owned `http_client` support.
-- Tag-aligned resource namespaces covering all `39` paths and `48` operations across `10` OpenAPI tags (`key`, `account`, `catalog`, `products`, `media`, `stock`, `orders`, `chats`, `analytics`, `webhooks`), with `.raw` wrappers for `ApiResponse[T]` metadata and `request()` / `request_raw()` escape hatches.
+- Tag-aligned resource namespaces covering all `39` paths and `48` operations across `10` OpenAPI tags (`key`, `account`, `catalog`, `products`, `media`, `stock`, `orders`, `chats`, `analytics`, `webhooks`), with `.raw` wrappers for `ApiResponse[T]` metadata and direct `request()` / `request_raw()` methods.
 - Hand-written, forward-compatible Pydantic v2 models (`izimarket.models`) covering all `63` OpenAPI schemas, with `extra="allow"` on responses, open enums, and `UnknownVariant` fallback for discriminated unions.
 - Typed exception hierarchy rooted at `IziMarketError`, mapping refusal codes and HTTP statuses without shadowing Python builtins or Pydantic's `ValidationError`.
 - Response metadata parsing for `X-Log-Id`, `Retry-After`, `Idempotent-Replayed`, `ETag`, `Vary`, and dynamic `X-RateLimit[-<Bucket>]-*` headers.

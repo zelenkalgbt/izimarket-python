@@ -61,7 +61,7 @@ Enforced by `tests/architecture/`:
 - **Tag-aligned namespaces:** Mirror the 10 OpenAPI tags (`client.products.get(...)`) without duplicate flat aliases on the client.
 - **Single endpoint definition:** Define each operation once as a pure `RequestSpec[T]` builder in `_endpoints/`, shared across sync, async, and `.raw` wrappers.
 - **Lifecycle & caller-owned clients:** Support `with` / `async with` and `.close()` / `.aclose()`. Never mutate or close caller-supplied `httpx.Client` / `httpx.AsyncClient` instances (preserve their timeout via `httpx.USE_CLIENT_DEFAULT`).
-- **Explicit metadata & escape hatches:** Expose `client.<resource>.raw.<method>(...)` returning `ApiResponse[T]`, `ConditionalResponse[T]` for `304`, and `client.request(...)` / `client.request_raw(...)`. Never add hidden `last_response` state or `@overload raw=True`.
+- **Explicit metadata & direct requests:** Expose `client.<resource>.raw.<method>(...)` returning `ApiResponse[T]`, `ConditionalResponse[T]` for `304`, and `client.request(...)` / `client.request_raw(...)`. Never add hidden `last_response` state or `@overload raw=True`.
 - **Timeout parameter naming:** Name the per-request timeout override `request_timeout` (not `timeout`) on `request()` / `request_raw()` to satisfy `ruff` rule `ASYNC109` consistently across sync and async clients.
 - **Idempotency & uploads:** Accept explicit `idempotency_key` on `x-idempotent: true` endpoints (required on `products.bulk_create`, enforced with `422 validation_failed`). Send `multipart/form-data` with field `file` on upload endpoints.
 - **Auth & defaults:** Send `Authorization: Bearer <api_key>` (`izp_…`). Default `base_url` to `https://api.izi.market` and keep timeouts explicit (`30.0` seconds).
@@ -94,7 +94,7 @@ Enforced by `tests/architecture/`:
 ## 6. Testing & Verification
 
 - Use `pytest` with `httpx.MockTransport` (offline only, no real keys or network calls).
-- Contract tests cover OpenAPI paths/operations (`tests/contract/test_openapi_coverage.py`), refusal examples (`tests/contract/test_openapi_examples.py`), and docs/links/examples/version sync (`tests/contract/test_docs_and_examples.py`).
+- Contract tests cover OpenAPI paths/operations (`tests/contract/test_openapi_coverage.py`), refusal examples (`tests/contract/test_openapi_examples.py`), and docs/links/version sync (`tests/contract/test_docs_and_examples.py`).
 - Test sync, async, and `.raw` paths for auth headers, request serialization, envelope unwrapping, `204`/`304`, typed error parsing, response metadata headers, `Idempotency-Key`, and multipart uploads.
 - The coverage badge in `README.md` (`img.shields.io/badge/coverage-<N>%25-...`) is static; update it whenever the `TOTAL` percentage reported by `uv run pytest --cov` changes.
 
@@ -106,7 +106,6 @@ uv run ruff check .
 uv run ruff format --check .
 uv run mypy .
 uv run mypy --strict scripts/diff_openapi.py
-uv run mypy --strict docs/examples
 uv run pytest --cov
 rm -rf dist && uv build
 ```
@@ -120,7 +119,7 @@ rm -rf dist && uv build
 2. **Stage the spec:** Overwrite `izimarket-openapi.json` with the exact downloaded bytes and commit it alone (`chore: update openapi spec`).
 3. **Audit diffs:** Review `scripts/diff_openapi.py` output and, when needed, diff sorted JSON (`jq -S .` or `python3 -m json.tool --sort-keys`) against `HEAD~1:izimarket-openapi.json` across `openapi`, `servers`, `info.description`, `security`, `components.securitySchemes`, `tags`, `paths`, `components.parameters`, `components.headers`, `components.requestBodies`, `components.responses`, `components.schemas`, `components.examples`, and `webhooks`.
 4. **Apply changes** per the matrix below. For new or changed operations, wire `idempotency_key` (`x-idempotent: true`), `files={"file": file}` (`multipart/form-data`), `ResponseKind.EMPTY` + `frozenset({204})`, `ResponseKind.CONDITIONAL` (`304`), exact `expected_statuses` (`201`/`202`), and all 4 resource wrappers (`<Tag>Resource`, `Raw<Tag>Resource`, `Async<Tag>Resource`, `AsyncRaw<Tag>Resource`). Verify spec contradictions against the live API before changing public method signatures.
-5. **Update counts & docs:** Refresh path/operation/schema counts in this file and `docs/README.md` (plus affected sections of `docs/README.md` if operations, models, or tags changed).
+5. **Update counts & docs:** Refresh path/operation/schema counts in this file and `docs/README.md` (plus affected pages in `docs/` if operations, models, or tags changed).
 6. **Verify:** Run the canonical verification suite from [Section 6](#6-testing--verification).
 
 ### Change-Type Matrix
@@ -133,7 +132,7 @@ rm -rf dist && uv build
 | Field renamed or nested deeper | `validation_alias=AliasPath(...)` or `alias=...` in `src/izimarket/models/<domain>.py` | None if public name kept |
 | New `X-RateLimit-<Bucket>-*` window | None (parsed dynamically into `RateLimitState.buckets`) | None |
 | New `data.code` refusal | Optional subclass in `src/izimarket/errors.py` + `CODE_REGISTRY` entry in `_protocol/errors.py` | None (`IziMarketAPIError` fallback) |
-| Changed HTTP method, path, or `201`/`202` | `src/izimarket/_endpoints/<domain>.py` (sync, async, and `.raw` update together) | Usually none |
+| Changed HTTP method, path, or `201`/`202` | `src/izimarket/_endpoints/<domain>.py` (sync, async, and `.raw` update together) | None (method signature unchanged) |
 | Additive operation (existing tag) | `models/` (incl. `models/__init__.py`), `_endpoints/`, `resources/`, `OPERATION_REGISTRY`, `tests/resources/test_<tag>.py`, `docs/` | Additive |
 | New API tag / domain | New `models/`, `_endpoints/`, `resources/`, `tests/resources/` + wire in `client.py` & `resources/__init__.py` + `OPERATION_REGISTRY`, `docs/` | Additive |
 | Removed / renamed operation, `200` ↔ `204`, new required param, or narrowed constraint | `_endpoints/`, `resources/`, `OPERATION_REGISTRY`, tests, `docs/` | Breaking |
@@ -174,18 +173,13 @@ rm -rf dist && uv build
 
 ## 9. Publishing to PyPI
 
-1. **Artifact check (first release only):** Verify built artifacts contain only `izimarket/` modules, `LICENSE`, `README.md`, `py.typed`, and `dist-info/` metadata (no `.env`, `tests/`, `scripts/`, or `izimarket-openapi.json`):
-   ```bash
-   python3 -m zipfile -l dist/izimarket-X.Y.Z-py3-none-any.whl
-   tar -tzf dist/izimarket-X.Y.Z.tar.gz
-   ```
-2. **Upload with `uv publish`:** Pass tokens via `UV_PUBLISH_TOKEN` (never as CLI flags or committed files) and unset it afterward. Add `--publish-url https://test.pypi.org/legacy/ --check-url https://test.pypi.org/simple/` for an optional TestPyPI dry run/upload.
+1. **Upload with `uv publish`:** Pass tokens via `UV_PUBLISH_TOKEN` (never as CLI flags or committed files) and unset it afterward. Add `--publish-url https://test.pypi.org/legacy/ --check-url https://test.pypi.org/simple/` for an optional TestPyPI dry run/upload.
    ```bash
    export UV_PUBLISH_TOKEN="pypi-..."
    uv publish --check-url https://pypi.org/simple/ --dry-run
    uv publish --check-url https://pypi.org/simple/
    ```
-3. **Post-publish smoke check:**
+2. **Post-publish smoke check:**
    ```bash
    uv run --no-project --with izimarket==X.Y.Z python -c "import izimarket; print(izimarket.__version__)"
    ```
