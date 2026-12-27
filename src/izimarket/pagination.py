@@ -52,6 +52,11 @@ class StatelessPageProtocol(Protocol[ItemT_co]):
     def has_next_page(self) -> bool: ...
 
 
+def _validate_max_pages(max_pages: int | None) -> None:
+    if max_pages is not None and max_pages < 0:
+        raise ValueError("max_pages must be non-negative or None.")
+
+
 def iter_cursor_pages(
     fetch_page: Callable[[str | None], CursorPageT],
     *,
@@ -64,6 +69,7 @@ def iter_cursor_pages(
     a cursor repeats (guarding against stalled pagination), or ``max_pages``
     is reached.
     """
+    _validate_max_pages(max_pages)
     cursor = start_cursor
     seen: set[str] = set()
     if cursor is not None:
@@ -89,6 +95,7 @@ async def aiter_cursor_pages(
     max_pages: int | None = None,
 ) -> AsyncIterator[CursorPageT]:
     """Yield pages from a cursor-paginated endpoint asynchronously."""
+    _validate_max_pages(max_pages)
     cursor = start_cursor
     seen: set[str] = set()
     if cursor is not None:
@@ -145,6 +152,7 @@ def iter_pages(
     max_pages: int | None = None,
 ) -> Iterator[NumberedPageT]:
     """Yield pages from a numbered-page endpoint exposing ``current_page``."""
+    _validate_max_pages(max_pages)
     page_num = start_page
     count = 0
 
@@ -167,6 +175,7 @@ async def aiter_pages(
     max_pages: int | None = None,
 ) -> AsyncIterator[NumberedPageT]:
     """Yield pages asynchronously from a numbered-page endpoint."""
+    _validate_max_pages(max_pages)
     page_num = start_page
     count = 0
 
@@ -214,6 +223,7 @@ def iter_stateless_pages(
     max_pages: int | None = None,
 ) -> Iterator[StatelessPageT]:
     """Yield pages from endpoints like ``StockPage`` that omit ``current_page``."""
+    _validate_max_pages(max_pages)
     page_num = start_page
     count = 0
 
@@ -233,6 +243,7 @@ async def aiter_stateless_pages(
     max_pages: int | None = None,
 ) -> AsyncIterator[StatelessPageT]:
     """Yield pages asynchronously from endpoints omitting ``current_page``."""
+    _validate_max_pages(max_pages)
     page_num = start_page
     count = 0
 

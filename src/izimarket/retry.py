@@ -8,6 +8,7 @@ by wrapping an individual operation (typically an idempotent request) with
 from __future__ import annotations
 
 import asyncio
+import math
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -34,6 +35,8 @@ class RetryPolicy:
     def __post_init__(self) -> None:
         if self.max_attempts < 1:
             raise ValueError("max_attempts must be at least 1.")
+        if not math.isfinite(self.base_delay) or not math.isfinite(self.max_delay):
+            raise ValueError("Retry delays must be finite numbers.")
         if self.base_delay < 0 or self.max_delay < 0:
             raise ValueError("Retry delays must be non-negative.")
 
@@ -52,6 +55,19 @@ def _retry_after_seconds(
     return None
 
 
+def _backoff_delay(attempt: int, *, policy: RetryPolicy) -> float:
+    if policy.base_delay == 0.0 or policy.max_delay == 0.0:
+        return 0.0
+    if policy.base_delay >= policy.max_delay:
+        return policy.max_delay
+    exp = max(0, attempt - 1)
+    try:
+        scaled = math.ldexp(policy.base_delay, exp)
+    except OverflowError:
+        return policy.max_delay
+    return min(scaled, policy.max_delay)
+
+
 def compute_retry_delay(
     attempt: int,
     *,
@@ -60,15 +76,15 @@ def compute_retry_delay(
     now: datetime | None = None,
 ) -> float:
     """Compute the wait duration in seconds before retrying after ``attempt``."""
-    delay = policy.base_delay * (2 ** max(0, attempt - 1))
+    delay = _backoff_delay(attempt, policy=policy)
     if policy.respect_retry_after:
         server_delay = _retry_after_seconds(
             retry_after,
             now=now if now is not None else datetime.now(UTC),
         )
         if server_delay is not None:
-            delay = server_delay
-    return min(delay, policy.max_delay)
+            delay = min(server_delay, policy.max_delay)
+    return delay
 
 
 def _should_retry(exc: BaseException, policy: RetryPolicy) -> RetryAfter | bool | None:

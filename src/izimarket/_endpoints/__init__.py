@@ -14,6 +14,8 @@ def optional_headers(
     if accept_language is not None:
         headers["Accept-Language"] = accept_language
     if idempotency_key is not None:
+        if not idempotency_key.strip():
+            raise ValueError("idempotency_key must not be empty.")
         headers["Idempotency-Key"] = idempotency_key
     if if_none_match is not None:
         headers["If-None-Match"] = if_none_match
