@@ -5,6 +5,27 @@ This file lists changes for each released version of `izimarket`.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2] - 2026-12-27
+
+### Added
+
+- Added `Issues` URL to `[project.urls]` in `pyproject.toml`.
+- Added light and dark README banners under `docs/assets/`.
+- Added contract checks in `tests/contract/test_docs.py` validating executable Python doc snippets and all `48` endpoint signatures in `docs/resources.md`.
+
+### Changed
+
+- Renamed `tests/contract/test_docs_and_examples.py` to `tests/contract/test_docs.py` and updated references in `MAINTENANCE.md`.
+- Narrowed `second.data` in the conditional `If-None-Match` / `304` example in `docs/guide.md` for `mypy --strict`.
+- Expanded unit tests to reach `100%` statement and branch coverage across `src/izimarket/` and updated the coverage badge in `README.md`.
+
+### Fixed
+
+- Guarded `compute_retry_delay` in `izimarket.retry` against `OverflowError` on large attempt counts using `math.ldexp`.
+- Rejected non-finite (`nan`/`inf`) delays in `RetryPolicy`.
+- Rejected negative `max_pages` values in `izimarket.pagination` iterators with `ValueError`.
+- Rejected empty or whitespace-only `idempotency_key` values in `optional_headers` with `ValueError`.
+
 ## [0.1.1] - 2026-12-27
 
 ### Changed

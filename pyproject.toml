@@ -1,6 +1,6 @@
 [project]
 name = "izimarket"
-version = "0.1.1"
+version = "0.1.2"
 description = "Explicit, typed Python SDK for the IziMarket Seller Public API."
 readme = "README.md"
 license = "MIT"
@@ -43,6 +43,7 @@ dependencies = [
 Homepage = "https://github.com/zelenkalgbt/izimarket-python"
 Documentation = "https://github.com/zelenkalgbt/izimarket-python/blob/main/docs/README.md"
 Repository = "https://github.com/zelenkalgbt/izimarket-python"
+Issues = "https://github.com/zelenkalgbt/izimarket-python/issues"
 Changelog = "https://github.com/zelenkalgbt/izimarket-python/blob/main/CHANGELOG.md"
 
 [dependency-groups]
