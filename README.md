@@ -1,4 +1,10 @@
-# izimarket
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/zelenkalgbt/izimarket-python/main/docs/assets/izimarket-readme-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/zelenkalgbt/izimarket-python/main/docs/assets/izimarket-readme-light.png">
+    <img alt="izimarket — Python SDK for the IziMarket Seller API" src="https://raw.githubusercontent.com/zelenkalgbt/izimarket-python/main/docs/assets/izimarket-readme-light.png" width="100%">
+  </picture>
+</p>
 
 [![PyPI version](https://img.shields.io/pypi/v/izimarket)](https://pypi.org/project/izimarket/)
 [![Python versions](https://img.shields.io/pypi/pyversions/izimarket)](https://pypi.org/project/izimarket/)
@@ -278,8 +284,8 @@ with IziMarketClient(os.environ["IZIMARKET_API_KEY"]) as client:
 ## Documentation
 
 - [User Guide & Reference](https://github.com/zelenkalgbt/izimarket-python/blob/main/docs/README.md)
-- [Official IziMarket API Docs](https://izi.market/developers/docs)
 - [Changelog](https://github.com/zelenkalgbt/izimarket-python/blob/main/CHANGELOG.md)
+- [Official IziMarket API Docs](https://izi.market/developers/docs)
 
 ## License
 
